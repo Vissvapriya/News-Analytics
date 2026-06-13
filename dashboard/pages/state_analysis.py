@@ -37,6 +37,10 @@ from dashboard.utils.constants import REGION_STATES
 from dashboard.utils.db import run_query
 from dashboard.utils.geo import get_geo_feature_key, load_india_geojson, normalise_state_names
 from dashboard.utils.transforms import parse_category_breakdown
+from dashboard.utils.diagnostics import DiagnosticsTracker
+
+tracker = DiagnosticsTracker("State Analysis")
+diag_placeholder = st.empty()
 
 init_session_defaults()
 render_sidebar_branding()
@@ -48,7 +52,9 @@ region = render_region_filter()
 min_articles = render_min_articles_slider(default=0, max_val=50, key="state_min_art")
 
 df_totals = run_query(STATE_TOTALS, params)
+tracker.log_query("STATE_TOTALS", df_totals)
 df_rank = run_query(STATE_RANKINGS, params)
+tracker.log_query("STATE_RANKINGS", df_rank)
 
 if region != "All" and not df_totals.empty:
     region_states = REGION_STATES.get(region, [])
@@ -88,8 +94,10 @@ with row_l:
                 draw_state_choropleth(df_map, geojson, feature_key),
                 width="stretch",
             )
+            tracker.log_chart("draw_state_choropleth")
         except Exception as exc:
             st.warning(f"Map unavailable: {exc}")
+            tracker.log_chart("draw_state_choropleth", success=False, err_msg=str(exc))
 
 with row_r:
     if not df_rank.empty:
@@ -115,12 +123,16 @@ if state_options:
     col_a, col_b = st.columns(2)
     with col_a:
         df_st = run_query(STATE_TIMESERIES, state_params)
+        tracker.log_query("STATE_TIMESERIES", df_st)
         if not df_st.empty:
             st.plotly_chart(draw_state_trend_line(df_st, selected_state), width="stretch")
+            tracker.log_chart("draw_state_trend_line")
     with col_b:
         df_topics = run_query(STATE_TOP_TOPICS, state_params)
+        tracker.log_query("STATE_TOP_TOPICS", df_topics)
         if not df_topics.empty:
             st.plotly_chart(draw_state_topics_bar(df_topics), width="stretch")
+            tracker.log_chart("draw_state_topics_bar")
             if st.button("Explore top topic →", key="state_to_topic"):
                 st.session_state.selected_topic = df_topics.iloc[0]["topic_cluster"]
                 st.switch_page("pages/trending_topics.py")
@@ -131,10 +143,15 @@ if state_options:
             draw_state_category_stack(df_breakdown, selected_state),
             width="stretch",
         )
+        tracker.log_chart("draw_state_category_stack")
 
 df_hm = run_query(STATE_HEATMAP, params)
+tracker.log_query("STATE_HEATMAP", df_hm)
 if not df_hm.empty and len(df_hm["state_name"].unique()) <= 20:
     pivot = df_hm.pivot(index="state_name", columns="trend_date", values="article_count").fillna(0)
     st.plotly_chart(draw_state_heatmap(pivot.head(15)), width="stretch")
+    tracker.log_chart("draw_state_heatmap")
 
 render_freshness_footer()
+tracker.display(diag_placeholder)
+

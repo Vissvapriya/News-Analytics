@@ -28,13 +28,24 @@ def run_query(query: str, params: dict | None = None):
 
 def clear_query_cache() -> None:
     run_query.clear()
+    get_date_bounds.clear()
+    get_freshness.clear()
 
 
 @st.cache_data(ttl=CACHE_TTL_SECONDS)
 def get_date_bounds() -> tuple:
-    """Return (min_date, max_date) from news_enriched."""
+    """Return (min_date, max_date) from fact_topic_trends, falling back to news_enriched."""
     from datetime import date
 
+    # Eagerly try to get dates from fact tables to align default filters with analytics data
+    df = run_query(
+        "SELECT MIN(trend_date) AS min_d, MAX(trend_date) AS max_d "
+        "FROM fact_topic_trends"
+    )
+    if not df.empty and df["min_d"].iloc[0] is not None:
+        return df["min_d"].iloc[0], df["max_d"].iloc[0]
+
+    # Fallback if fact tables are empty
     df = run_query(
         "SELECT MIN(published_at::date) AS min_d, MAX(published_at::date) AS max_d "
         "FROM news_enriched"

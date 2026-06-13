@@ -31,6 +31,10 @@ from dashboard.queries import (
 )
 from dashboard.utils.db import run_query
 from dashboard.utils.transforms import build_heatmap_pivot, rank_topics_latest
+from dashboard.utils.diagnostics import DiagnosticsTracker
+
+tracker = DiagnosticsTracker("Trending Topics")
+diag_placeholder = st.empty()
 
 init_session_defaults()
 render_sidebar_branding()
@@ -42,7 +46,9 @@ params = {"start_date": start_date, "end_date": end_date, "snapshot_date": end_d
 min_score = st.sidebar.slider("Min Trend Score", 0, 500, 0, key="tt_min_score")
 
 df_matrix = run_query(TREND_MATRIX, params)
+tracker.log_query("TREND_MATRIX", df_matrix)
 df_lb = run_query(TREND_LEADERBOARD, params)
+tracker.log_query("TREND_LEADERBOARD", df_lb)
 if min_score > 0 and not df_lb.empty:
     df_lb = df_lb[df_lb["trend_score"].fillna(0) >= min_score]
 
@@ -58,6 +64,7 @@ if not df_lb.empty:
     ])
 
 df_emerging = run_query(EMERGING_TOPICS, params)
+tracker.log_query("EMERGING_TOPICS", df_emerging)
 emerging_count = len(df_emerging[df_emerging["status"] == "emerging"]) if not df_emerging.empty else 0
 st.sidebar.metric("Emerging Signals", emerging_count)
 
@@ -69,8 +76,10 @@ with tab_lb:
     if not df_lb.empty:
         df_lb = rank_topics_latest(df_lb)
         st.plotly_chart(draw_trend_leaderboard(df_lb), width="stretch")
+        tracker.log_chart("draw_trend_leaderboard")
         if not df_matrix.empty:
             st.plotly_chart(draw_velocity_scatter(df_matrix.head(100)), width="stretch")
+            tracker.log_chart("draw_velocity_scatter")
         lb_event = st.dataframe(
             df_lb,
             width="stretch",
@@ -86,9 +95,11 @@ with tab_lb:
 
 with tab_hm:
     df_hm = run_query(TREND_HEATMAP, params)
+    tracker.log_query("TREND_HEATMAP", df_hm)
     if not df_hm.empty:
         pivot = build_heatmap_pivot(df_hm)
         st.plotly_chart(draw_topic_heatmap(pivot), width="stretch")
+        tracker.log_chart("draw_topic_heatmap")
     else:
         st.info("Insufficient data for heatmap.")
 
@@ -110,6 +121,7 @@ with tab_em:
 
 with tab_dd:
     df_topics_list = run_query(TOPIC_LIST, params)
+    tracker.log_query("TOPIC_LIST", df_topics_list)
     topic_options = df_topics_list["topic_cluster"].tolist() if not df_topics_list.empty else []
     if not topic_options:
         st.info("No topics available.")
@@ -120,10 +132,15 @@ with tab_dd:
         topic = st.selectbox("Select Topic", options=topic_options, index=default_idx)
         timeline_params = {**params, "topic": topic}
         df_tl = run_query(TOPIC_TIMELINE, timeline_params)
+        tracker.log_query("TOPIC_TIMELINE", df_tl)
         if not df_tl.empty:
             st.plotly_chart(draw_topic_timeline(df_tl, topic), width="stretch")
+            tracker.log_chart("draw_topic_timeline")
         df_articles = run_query(TOPIC_ARTICLES, timeline_params)
+        tracker.log_query("TOPIC_ARTICLES", df_articles)
         if not df_articles.empty:
             st.dataframe(df_articles, width="stretch", hide_index=True)
 
 render_freshness_footer()
+tracker.display(diag_placeholder)
+

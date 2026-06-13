@@ -21,6 +21,10 @@ from genai.insight_generator import generate_insights
 from genai.query_executor import execute_safe_query
 from genai.sql_validator import validate_sql_safety
 from genai.text_to_sql import generate_sql
+from dashboard.utils.diagnostics import DiagnosticsTracker
+
+tracker = DiagnosticsTracker("AI Analytics")
+diag_placeholder = st.empty()
 
 init_session_defaults()
 render_sidebar_branding()
@@ -79,6 +83,7 @@ if prompt:
 
         with st.spinner("Querying warehouse…"):
             df, exec_err = execute_safe_query(sql, row_limit=row_limit)
+            tracker.log_query("AI_GENERATED_SQL", df, success=not exec_err, err_msg=exec_err)
         if exec_err:
             st.error(f"Query execution failed: {exec_err}")
             st.code(sql, language="sql")
@@ -91,6 +96,8 @@ if prompt:
                 insights = f"Insights unavailable: {exc}"
 
         chart = generate_auto_chart(df, prompt) if include_chart else None
+        if chart is not None:
+            tracker.log_chart("generate_auto_chart", success=True)
 
         tab_chart, tab_data, tab_insight, tab_sql = st.tabs(["Chart", "Data", "Insights", "SQL"])
 
@@ -143,3 +150,5 @@ elif not st.session_state.ai_chat_history:
         st.info("Ask a question to generate SQL, visualisations, and insights.")
 
 render_freshness_footer()
+tracker.display(diag_placeholder)
+

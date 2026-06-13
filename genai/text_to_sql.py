@@ -31,11 +31,37 @@ def _clean_sql_response(text: str) -> str:
     return cleaned.rstrip(";")
 
 
-def generate_sql(question: str, api_key: str, model_name: str = "gemini-2.0-flash") -> str:
-    """Generate SQL from a natural language question using Gemini."""
+def generate_sql(question: str, api_key: str, model_name: str = "gemini-1.5-flash") -> str:
+    """Generate SQL from a natural language question using Gemini.
+
+    Automatically retries up to 3 times with exponential backoff on 429 quota errors.
+    Falls back to gemini-1.5-flash-8b if the primary model is also rate-limited.
+    """
+    import time
     import google.generativeai as genai
 
     genai.configure(api_key=api_key)
-    model = genai.GenerativeModel(model_name)
-    response = model.generate_content([SYSTEM_PROMPT, question])
-    return _clean_sql_response(response.text)
+
+    # Model fallback chain: primary → lighter fallback
+    models_to_try = [model_name, "gemini-1.5-flash-8b"]
+    last_exc: Exception | None = None
+
+    for attempt_model in models_to_try:
+        model = genai.GenerativeModel(attempt_model)
+        for attempt in range(3):
+            try:
+                response = model.generate_content([SYSTEM_PROMPT, question])
+                return _clean_sql_response(response.text)
+            except Exception as exc:
+                last_exc = exc
+                err_str = str(exc)
+                if "429" in err_str or "quota" in err_str.lower():
+                    wait = 2 ** attempt * 15  # 15s, 30s, 60s
+                    time.sleep(wait)
+                else:
+                    raise  # Non-quota errors bubble up immediately
+
+    raise RuntimeError(
+        f"Gemini quota exceeded on all models after retries. Last error: {last_exc}\n\n"
+        "💡 Fix: Get a free API key at https://aistudio.google.com and add it to .env as GEMINI_API_KEY=..."
+    )
